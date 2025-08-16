@@ -1,0 +1,179 @@
+
+[2025-08-16 13:44:42]
+📜 Executing Code:
+import pandas as pd
+import os
+import io
+
+# Define paths
+output_dir = "uploads/2dc04776-37ce-41ea-b855-d47528107c09"
+data_file_path = os.path.join(output_dir, "data.csv")
+metadata_file_path = os.path.join(output_dir, "metadata.txt")
+
+# Create the output directory if it doesn't exist
+os.makedirs(output_dir, exist_ok=True)
+
+# URL to scrape
+url = "https://en.wikipedia.org/wiki/List_of_highest-grossing_films"
+
+# Scrape the tables from the URL
+tables = pd.read_html(url)
+
+# The highest-grossing films table is usually the first main table.
+# Find the table that contains expected columns like 'Rank', 'Title', 'Worldwide gross', 'Year'.
+df = None
+for table in tables:
+    if all(
+        col in table.columns for col in ["Rank", "Title", "Worldwide gross", "Year"]
+    ):
+        df = table
+        break
+
+# Fallback if specific columns not found (should not happen for this specific URL if table structure is stable)
+if df is None:
+    df = tables[0]
+
+# Clean the 'Worldwide gross' column:
+# 1. Convert to string to handle potential mixed types.
+# 2. Remove '$', ',', and any bracketed references (e.g., [1], [note 5]).
+# 3. Convert to numeric, coercing errors to NaN.
+df["Worldwide gross"] = (
+    df["Worldwide gross"]
+    .astype(str)
+    .str.replace("$", "", regex=False)
+    .str.replace(",", "", regex=False)
+)
+df["Worldwide gross"] = (
+    df["Worldwide gross"].str.replace(r"\[\d+\]", "", regex=True).str.strip()
+)
+df["Worldwide gross"] = pd.to_numeric(df["Worldwide gross"], errors="coerce")
+
+# Clean the 'Year' column:
+# 1. Convert to string to handle potential mixed types.
+# 2. Remove any bracketed references.
+# 3. Convert to numeric, coercing errors to NaN, then to nullable integer type.
+df["Year"] = df["Year"].astype(str).str.replace(r"\[\d+\]", "", regex=True).str.strip()
+df["Year"] = pd.to_numeric(df["Year"], errors="coerce").astype("Int64")
+
+# Clean 'Rank' and 'Peak' columns if they exist:
+# 1. Convert to string to handle potential mixed types.
+# 2. Replace '—' (em dash) or other non-numeric strings that represent missing values.
+# 3. Convert to numeric, coercing errors to NaN, then to nullable integer type.
+if "Rank" in df.columns:
+    df["Rank"] = df["Rank"].astype(str).str.replace("—", "", regex=False).str.strip()
+    df["Rank"] = pd.to_numeric(df["Rank"], errors="coerce").astype("Int64")
+if "Peak" in df.columns:
+    df["Peak"] = df["Peak"].astype(str).str.replace("—", "", regex=False).str.strip()
+    df["Peak"] = pd.to_numeric(df["Peak"], errors="coerce").astype("Int64")
+
+# Drop rows where 'Worldwide gross' or 'Year' are NaN after cleaning, as they are crucial for analysis.
+df.dropna(subset=["Worldwide gross", "Year"], inplace=True)
+
+# Save the DataFrame to CSV
+df.to_csv(data_file_path, index=False)
+
+# Generate metadata
+metadata_content = io.StringIO()
+metadata_content.write(f"Data file: {data_file_path}\n\n")
+
+# Capture df.info() output
+df.info(buf=metadata_content)
+metadata_content.write("\n\n")
+
+# List Column Names
+metadata_content.write("Column Names:\n")
+for col in df.columns:
+    metadata_content.write(f"- {col}\n")
+metadata_content.write("\n\n")
+
+# Write First few rows (df.head())
+metadata_content.write("First few rows (df.head()):\n")
+metadata_content.write(df.head().to_string())
+metadata_content.write("\n\n")
+
+# ANSWER_FORMAT block
+metadata_content.write("ANSWER_FORMAT: JSON array of strings containing the answer.")
+
+# Write metadata to file
+with open(metadata_file_path, "w") as f:
+    f.write(metadata_content.getvalue())
+
+----------------------------------------
+
+[2025-08-16 13:44:43]
+✅ Code executed successfully after installing libraries.
+----------------------------------------
+
+[2025-08-16 13:45:28]
+📜 Executing Code:
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+import json
+import io
+import base64
+
+# Define the output file path
+output_file_path = "uploads/2dc04776-37ce-41ea-b855-d47528107c09/result.json"
+data_file_path = "uploads/2dc04776-37ce-41ea-b855-d47528107c09/data.csv"
+
+# Load the dataset
+df = pd.read_csv(data_file_path)
+
+# Question 1: How many $2 bn movies were released before 2000?
+movies_2bn_before_2000 = df[
+    (df["Worldwide gross"] >= 2_000_000_000) & (df["Year"] < 2000)
+]
+num_2bn_movies_before_2000 = movies_2bn_before_2000.shape[0]
+
+# Question 2: Which is the earliest film that grossed over $1.5 bn?
+movies_over_1_5bn = df[df["Worldwide gross"] > 1_500_000_000]
+# Sort by year in ascending order and then by Worldwide gross in descending order to handle ties if any
+earliest_film_over_1_5bn = movies_over_1_5bn.sort_values(
+    by=["Year", "Worldwide gross"], ascending=[True, False]
+).iloc[0]
+earliest_film_title = earliest_film_over_1_5bn["Title"]
+
+# Question 3: What's the correlation between the Rank and Peak?
+correlation_rank_peak = df["Rank"].corr(df["Peak"])
+
+# Question 4: Draw a scatterplot of Rank and Peak along with a dotted red regression line through it.
+plt.figure(figsize=(8, 6))
+sns.regplot(
+    x="Rank",
+    y="Peak",
+    data=df,
+    scatter_kws={"s": 50, "alpha": 0.7},
+    line_kws={"color": "red", "linestyle": ":", "linewidth": 2},
+)
+plt.title("Scatterplot of Rank vs. Peak with Regression Line")
+plt.xlabel("Rank")
+plt.ylabel("Peak")
+plt.grid(True, linestyle="--", alpha=0.6)
+
+# Save plot to a BytesIO object and encode to base64
+buffer = io.BytesIO()
+plt.savefig(buffer, format="png", bbox_inches="tight")
+plt.close()
+image_base64 = base64.b64encode(buffer.getvalue()).decode("utf-8")
+image_uri = f"data:image/png;base64,{image_base64}"
+
+# Prepare the answer in the specified JSON array format
+answer = [
+    f"{num_2bn_movies_before_2000}",
+    earliest_film_title,
+    f"{correlation_rank_peak:.4f}",
+    image_uri,
+]
+
+# Save the answer to the specified JSON file
+with open(output_file_path, "w") as f:
+    json.dump(
+        answer, f, indent=None
+    )  # indent=None to ensure it's a single line if preferred, though not strictly required by problem
+
+----------------------------------------
+
+[2025-08-16 13:45:29]
+✅ Code executed successfully after installing libraries.
+----------------------------------------
